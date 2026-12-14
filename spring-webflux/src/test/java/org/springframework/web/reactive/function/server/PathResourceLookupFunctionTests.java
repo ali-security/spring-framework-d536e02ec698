@@ -18,15 +18,22 @@ package org.springframework.web.reactive.function.server;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpMethod;
 import org.springframework.web.testfixture.http.server.reactive.MockServerHttpRequest;
 import org.springframework.web.testfixture.server.MockServerWebExchange;
 
@@ -120,6 +127,31 @@ public class PathResourceLookupFunctionTests {
 						return false;
 					}
 				})
+				.expectComplete()
+				.verify();
+	}
+
+	@Test
+	public void fileSystemResourceEncodedPathTraversal(@TempDir Path tempDir) throws Exception {
+		Path locationDir = Files.createDirectory(tempDir.resolve("static"));
+		Files.write(locationDir.resolve("allowed.txt"), "allowed".getBytes(StandardCharsets.UTF_8));
+		Files.write(tempDir.resolve("secret.txt"), "secret".getBytes(StandardCharsets.UTF_8));
+
+		FileSystemResource location = new FileSystemResource(locationDir.toString() + "/");
+		PathResourceLookupFunction function = new PathResourceLookupFunction("/resources/**", location);
+
+		MockServerHttpRequest mockRequest = MockServerHttpRequest.method(HttpMethod.GET,
+				URI.create("https://localhost/resources/allowed.txt")).build();
+		ServerRequest request = new DefaultServerRequest(MockServerWebExchange.from(mockRequest), Collections.emptyList());
+		StepVerifier.create(function.apply(request))
+				.expectNextCount(1)
+				.expectComplete()
+				.verify();
+
+		mockRequest = MockServerHttpRequest.method(HttpMethod.GET,
+				URI.create("https://localhost/resources/.%2F%2F..%2Fsecret.txt")).build();
+		request = new DefaultServerRequest(MockServerWebExchange.from(mockRequest), Collections.emptyList());
+		StepVerifier.create(function.apply(request))
 				.expectComplete()
 				.verify();
 	}
