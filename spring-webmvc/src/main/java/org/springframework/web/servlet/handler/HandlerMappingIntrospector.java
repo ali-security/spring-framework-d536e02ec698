@@ -1,5 +1,5 @@
 /*
- * Copyright 2002-2020 the original author or authors.
+ * Copyright 2002-2023 the original author or authors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -47,6 +47,7 @@ import org.springframework.web.servlet.HandlerExecutionChain;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.util.UrlPathHelper;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * Helper class to get information from the {@code HandlerMapping} that would
@@ -145,8 +146,8 @@ public class HandlerMappingIntrospector
 				continue;
 			}
 			if (handlerMapping instanceof MatchableHandlerMapping) {
-				return this.pathPatternMatchableHandlerMappings.getOrDefault(
-						handlerMapping, (MatchableHandlerMapping) handlerMapping);
+				return new LeadingSlashMatchableHandlerMapping(this.pathPatternMatchableHandlerMappings.getOrDefault(
+						handlerMapping, (MatchableHandlerMapping) handlerMapping));
 			}
 			throw new IllegalStateException("HandlerMapping is not a MatchableHandlerMapping");
 		}
@@ -245,6 +246,45 @@ public class HandlerMappingIntrospector
 			if (name.equals(UrlPathHelper.PATH_ATTRIBUTE)) {
 				super.setAttribute(name, value);
 			}
+		}
+	}
+
+
+	/**
+	 * Decorate the {@link MatchableHandlerMapping} that matched the request
+	 * in order to ensure patterns passed into {@code match} are prepended with
+	 * a leading slash, consistent with how request mappings are registered.
+	 */
+	private static class LeadingSlashMatchableHandlerMapping implements MatchableHandlerMapping {
+
+		private final MatchableHandlerMapping delegate;
+
+		LeadingSlashMatchableHandlerMapping(MatchableHandlerMapping delegate) {
+			this.delegate = delegate;
+		}
+
+		@Nullable
+		@Override
+		public PathPatternParser getPatternParser() {
+			return this.delegate.getPatternParser();
+		}
+
+		@Override
+		public boolean usesPathPatterns() {
+			return this.delegate.usesPathPatterns();
+		}
+
+		@Nullable
+		@Override
+		public RequestMatchResult match(HttpServletRequest request, String pattern) {
+			pattern = (StringUtils.hasLength(pattern) && !pattern.startsWith("/") ? "/" + pattern : pattern);
+			return this.delegate.match(request, pattern);
+		}
+
+		@Nullable
+		@Override
+		public HandlerExecutionChain getHandler(HttpServletRequest request) throws Exception {
+			return this.delegate.getHandler(request);
 		}
 	}
 }
