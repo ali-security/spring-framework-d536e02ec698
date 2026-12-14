@@ -18,12 +18,16 @@ package org.springframework.web.servlet.resource;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.web.context.support.ServletContextResource;
@@ -171,6 +175,23 @@ public class PathResourceResolverTests {
 		this.resolver.resolveResource(new MockHttpServletRequest(), "/Ä ;ä.txt", locations, null);
 
 		assertThat(location.getSavedRelativePath()).isEqualTo("%C3%84%20%3B%C3%A4.txt");
+	}
+
+	@Test  // CVE-2025-41242
+	public void shouldNotResolveTraversalRevealedByDecodingNonAsciiCharacters(@TempDir Path tempDir) throws Exception {
+		Path location = Files.createDirectories(tempDir.resolve("static"));
+		Files.write(location.resolve("file.txt"), "file".getBytes(StandardCharsets.UTF_8));
+		Files.write(tempDir.resolve("secret.txt"), "secret".getBytes(StandardCharsets.UTF_8));
+		List<Resource> locations = Collections.singletonList(new FileSystemResource(location.toString() + "/"));
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+
+		// U+012E and U+012F must not be truncated to '.' and '/', revealing "../"
+		assertThat(this.resolver.resolveResource(request, "ĮĮįsecret%2Etxt", locations, null)).isNull();
+		assertThat(this.resolver.resolveResource(request, "ĮĮįsecret.tx%74", locations, null)).isNull();
+
+		Resource resource = this.resolver.resolveResource(request, "file.txt", locations, null);
+		assertThat(resource).isNotNull();
+		assertThat(resource.getFile()).isEqualTo(location.resolve("file.txt").toFile());
 	}
 
 	private Resource getResource(String filePath) {
